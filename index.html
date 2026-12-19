@@ -95,7 +95,7 @@ button.r{background:var(--red);color:#fff}
 <script>
 const T=THREE,$=id=>document.getElementById(id),cv=$('c'),R=(a,b)=>a+Math.random()*(b-a),PI=Math.PI;
 const PAL=[0xe2403a,0x3a8fe2,0xf2b632,0x9a5ae0,0x35b58a,0xef6fa8],GL=(r,g,b)=>new T.Color(r,g,b);
-const ren=new T.WebGLRenderer({canvas:cv,antialias:true,preserveDrawingBuffer:true});ren.setPixelRatio(Math.min(devicePixelRatio,3));
+const ren=new T.WebGLRenderer({canvas:cv,antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,3));
 ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(58,1,.5,3000);
 scene.fog=new T.FogExp2(0x8f78b8,.0016);
