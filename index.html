@@ -781,6 +781,33 @@ function submitPost(){const inp=$('postInp'),msg=inp.value.trim().slice(0,40);if
 function photoPose(){const s=spotById.cabin,dx=s.x-s.px,dz=s.z-s.pz,L=Math.hypot(dx,dz),back=9.6,cy=2,tilt=PI/10;return{px:s.px+dx/L*back,py:cy,pz:s.pz+dz/L*back,tx:s.px,ty:cy+Math.tan(tilt)*back,tz:s.pz,fov:75,back:back}}
 // 포토존 촬영 축(카메라 → 캐릭터 → 소원 트리 방향)
 function photoAxis(pose){const s=spotById.cabin,dx=s.px-pose.px,dz=s.pz-pose.pz,L=Math.hypot(dx,dz)||1;return{ux:dx/L,uz:dz/L,L:L}}
+// ===== 포토존 동반 촬영: 반경 22m 이내 접속 친구 감지 & 나란히 배치 =====
+const PHOTO_PEER_R=22,PHOTO_SLOT_GAP=2.6,PHOTO_MAX_MATES=2;
+function nearbyPhotoPeers(){
+ const s=spotById.cabin,list=[];
+ for(const k in peers){const a=peers[k];if(!a||!a.g||!a.g.parent)continue;
+  const d=Math.min(Math.hypot(a.g.position.x-s.px,a.g.position.z-s.pz),Math.hypot(a.g.position.x-s.x,a.g.position.z-s.z));
+  if(d<=PHOTO_PEER_R)list.push({a:a,d:d})}
+ list.sort((p,q)=>p.d-q.d);return list.slice(0,PHOTO_MAX_MATES).map(o=>o.a);
+}
+// 나와 친구(들)를 카메라 시선 축에 수직인 가로 방향으로 간격 2.6m씩 좌우 균형 배치(현재 좌우 순서 유지)
+function buildPhotoCast(mates){
+ const s=spotById.cabin,p=photoPose(),ax=photoAxis(p),rx=ax.uz,rz=-ax.ux,cx=s.px,cz=s.pz;
+ const parts=[{peer:null,lat:0}];
+ (mates||[]).forEach(a=>{if(!a||!a.g)return;const lx=a.g.position.x-cx,lz=a.g.position.z-cz;parts.push({peer:a,lat:lx*rx+lz*rz})});
+ parts.sort((u,v)=>u.lat-v.lat);
+ const N=parts.length;
+ return parts.map((part,i)=>{const off=(i-(N-1)/2)*PHOTO_SLOT_GAP,x=cx+rx*off,z=cz+rz*off;return{peer:part.peer,x:x,z:z,ry:Math.atan2(s.x-x,s.z-z)}});
+}
+function activePhotoCast(){
+ if(!photoShot||!photoShot.mates)return null;
+ return buildPhotoCast(photoShot.mates.filter(a=>a&&a.g&&a.g.parent));
+}
+// 촬영 연출·스냅샷 순간에만 위치·방향을 옮기고 원래 상태를 돌려주기 위한 저장
+function restorePhotoCast(saved){
+ if(!saved)return;
+ for(const s of saved){const a=s.a;if(!a||!a.g)continue;a.g.position.set(s.x,s.y,s.z);a.g.rotation.y=s.ry;a.photoT=s.pt;a.photoPose=s.pp}
+}
 // 촬영 순간 카메라 앞(카메라~캐릭터 및 캐릭터 뒤 10m)의 프러스텀 안에 들어와 사진을 가리는 눈사람
 function photoMansBlocking(pose){const a=photoAxis(pose),tanH=Math.tan(pose.fov*PI/360)*(1280/800),out=[];for(const k in mans){const m=mans[k];if(!m||!m.g)continue;const r=m.s>=3?2.7:m.s===2?2.3:2,vx=m.w.x-pose.px,vz=m.w.z-pose.pz,f=vx*a.ux+vz*a.uz;if(f<=-r||f>a.L+10)continue;if(Math.abs(vx*a.uz-vz*a.ux)<tanH*Math.max(0,f)+r)out.push(m)}return out}
 // 포토존 정면 구역(카메라~캐릭터~뒤 8m, 축에서 양옆 5m) — 새 눈사람은 여기를 피해 세운다
@@ -795,8 +822,30 @@ function restorePhotoBlockers(){photoHold.forEach(h=>{if(h.m&&h.m.g)h.m.g.visibl
 function dataURLToBlob(u){const i=u.indexOf(','),b=atob(u.slice(i+1)),n=b.length,a=new Uint8Array(n);for(let k=0;k<n;k++)a[k]=b.charCodeAt(k);return new Blob([a],{type:'image/png'})}
 function photoName(){return 'christmas-town-'+st.n+'-'+Date.now()+'.png'}
 function savePhotoToAlbum(){const url=window.__ctLastPhoto;if(!url){toast('먼저 사진을 찍어 주세요 📸');return}const filename=photoName(),dl=()=>{const a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();a.remove()};let file=null;try{file=new File([dataURLToBlob(url)],filename,{type:'image/png'})}catch(e){file=null}let canShare=false;try{canShare=!!(file&&navigator.canShare&&navigator.share&&navigator.canShare({files:[file]}))}catch(e){canShare=false}if(!canShare){dl();toast('📥 사진을 이미지 파일로 저장했어요!');return}try{navigator.share({files:[file],title:'Christmas Town 2026',text:'크리스마스 타운 포토존 스냅샷'}).then(()=>toast('📸 사진첩 저장이 완료됐어요!')).catch(err=>{if(err&&err.name==='AbortError')return;if(err&&err.name==='NotAllowedError'){toast('공유 창을 열 수 없어요. 다시 한 번 눌러 주세요.',4000);return}dl();toast('공유를 열지 못해 파일로 다운로드했어요 📥')})}catch(e){dl();toast('📥 사진을 이미지 파일로 저장했어요!')}}
-function capturePhoto(){let _pm=[];try{const W=1280,H=800,out=document.createElement('canvas');out.width=W;out.height=H;const x=out.getContext('2d');const pose=photoPose(),oldPR=ren.getPixelRatio(),oldFov=cam.fov,oldUS=sparkU.uS.value,oldUB=sparkU.uB.value;ren.setPixelRatio(1);snowP.visible=false;const _bsz=bursts.map(b=>b.o.material.size);bursts.forEach(b=>{b.o.material.size*=.3});ren.setSize(W,H,false);cam.aspect=W/H;cam.fov=pose.fov;cam.updateProjectionMatrix();sparkU.uS.value=H/(2*Math.tan(pose.fov*PI/360));sparkU.uB.value=Math.min(oldUB,1);cam.position.set(pose.px,pose.py,pose.pz);cam.lookAt(pose.tx,pose.ty,pose.tz);_pm=photoMansBlocking(pose).filter(m=>m.g.visible);_pm.forEach(m=>{m.g.visible=false});anim(me,Math.min(Date.now(),(me.photoT||0)-50),clk.elapsedTime,false);ren.render(scene,cam);x.drawImage(cv,0,0,W,H);_pm.forEach(m=>{if(m.g)m.g.visible=true});snowP.visible=true;bursts.forEach((b,i)=>{b.o.material.size=_bsz[i]});cam.fov=oldFov;sparkU.uS.value=oldUS;sparkU.uB.value=oldUB;ren.setPixelRatio(oldPR);resize();const gr=x.createLinearGradient(0,0,0,H);gr.addColorStop(0,'rgba(21,10,36,.26)');gr.addColorStop(.25,'rgba(0,0,0,0)');gr.addColorStop(.78,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(21,10,36,.5)');x.fillStyle=gr;x.fillRect(0,0,W,H);x.lineWidth=28;x.strokeStyle='#c9373f';x.strokeRect(14,14,W-28,H-28);x.lineWidth=7;x.strokeStyle='#ffd76a';x.strokeRect(34,34,W-68,H-68);x.lineWidth=2;x.strokeStyle='#fff6dc';x.strokeRect(50,50,W-100,H-100);const flake=(cx,cy,r)=>{x.save();x.translate(cx,cy);x.strokeStyle='#fff6dc';x.lineWidth=4;for(let i=0;i<6;i++){x.rotate(PI/3);x.beginPath();x.moveTo(0,0);x.lineTo(0,-r);x.moveTo(0,-r*.55);x.lineTo(-r*.28,-r*.8);x.moveTo(0,-r*.55);x.lineTo(r*.28,-r*.8);x.stroke()}x.restore()};flake(86,86,34);flake(W-86,86,34);flake(86,H-86,34);flake(W-86,H-86,34);x.fillStyle='rgba(21,10,36,.74)';x.beginPath();x.roundRect(W/2-245,54,490,58,29);x.fill();x.strokeStyle='#ffd76a';x.lineWidth=3;x.stroke();x.fillStyle='#ffe9a8';x.font='bold 32px Jua, system-ui, sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('Christmas Town 2026',W/2,84);x.fillStyle='rgba(21,10,36,.7)';x.beginPath();x.roundRect(W-350,H-96,296,50,25);x.fill();x.fillStyle='#fff6dc';x.font='bold 26px Jua, system-ui, sans-serif';x.fillText('with '+st.n,W-202,H-70);const url=out.toDataURL('image/png');window.__ctLastPhoto=url;$('photoImg').src=url;$('photoModal').style.display='flex'}catch(e){_pm.forEach(m=>{if(m.g)m.g.visible=true});toast('사진을 찍지 못했어요: '+(e&&e.message||e))}}
-function cabinAct(pose){pose=pose||'wave';const now=Date.now(),s=spotById.cabin;cabinWarmUntil=Math.max(cabinWarmUntil,now+30000);bcast('cabin',{t:now,pose});followKey=null;hideArriveRing();wishFocus=null;const ox=s.px-s.x,oz=s.pz-s.z;st.x=st.tx=s.px;st.z=st.tz=s.pz;yaw=Math.atan2(ox,oz);pitch=.08;dist=tdist=23;me.g.position.set(st.x,0,st.z);me.g.rotation.y=Math.atan2(s.x-st.x,s.z-st.z);me.photoT=now+2800;me.photoPose=pose;photoShot=Object.assign({t0:now,inDur:340,bk:now+1050,outDur:620,end:now+1700},photoPose());hidePhotoBlockers(photoShot);say('📸 치즈~! 메리 크리스마스!');burst(cabinFx.x-.35,10,cabinFx.z+.48,42,[0xffd27a,0xfff0c0,0xffffff,0xff8a8a],6.5,1.6,1.3);push();setTimeout(()=>capturePhoto(),560)}
+function capturePhoto(){let _pm=[],_castSaved=null;try{window.__ctLastPhotoBadge=null;window.__ctLastPhotoMeta=null;const W=1280,H=800,out=document.createElement('canvas');out.width=W;out.height=H;const x=out.getContext('2d');const pose=photoPose(),oldPR=ren.getPixelRatio(),oldFov=cam.fov,oldUS=sparkU.uS.value,oldUB=sparkU.uB.value;
+ // 동반 촬영: photoShot에 잡힌 근처 친구(없으면 현재 반경 22m 이내 최대 2명)와 나란히 서서 함께 포즈
+ const mates=(photoShot&&photoShot.mates)?photoShot.mates.filter(a=>a&&a.g&&a.g.parent):nearbyPhotoPeers();
+ const poseName=me.photoPose||'cheer';
+ const cast=buildPhotoCast(mates);
+ const animNow=Math.min(Date.now(),(me.photoT||0)-50),tNow=clk.elapsedTime;
+ _castSaved=[];
+ for(const c of cast){const a=c.peer||me;if(!a||!a.g)continue;
+  _castSaved.push({a:a,x:a.g.position.x,y:a.g.position.y,z:a.g.position.z,ry:a.g.rotation.y,pt:a.photoT,pp:a.photoPose});
+  if(a!==me){a.photoT=Math.max(a.photoT||0,me.photoT||(Date.now()+2800));a.photoPose=poseName;anim(a,animNow,tNow,false)}
+  const jy=(poseName==='jump')?Math.abs(Math.sin(tNow*7))*1.4:0;
+  a.g.position.set(c.x,a===me?a.g.position.y:jy,c.z);a.g.rotation.y=c.ry}
+ ren.setPixelRatio(1);snowP.visible=false;const _bsz=bursts.map(b=>b.o.material.size);bursts.forEach(b=>{b.o.material.size*=.3});ren.setSize(W,H,false);cam.aspect=W/H;cam.fov=pose.fov;cam.updateProjectionMatrix();sparkU.uS.value=H/(2*Math.tan(pose.fov*PI/360));sparkU.uB.value=Math.min(oldUB,1);cam.position.set(pose.px,pose.py,pose.pz);cam.lookAt(pose.tx,pose.ty,pose.tz);_pm=photoMansBlocking(pose).filter(m=>m.g.visible);_pm.forEach(m=>{m.g.visible=false});anim(me,animNow,tNow,false);ren.render(scene,cam);x.drawImage(cv,0,0,W,H);_pm.forEach(m=>{if(m.g)m.g.visible=true});snowP.visible=true;bursts.forEach((b,i)=>{b.o.material.size=_bsz[i]});cam.fov=oldFov;sparkU.uS.value=oldUS;sparkU.uB.value=oldUB;ren.setPixelRatio(oldPR);resize();
+ const gr=x.createLinearGradient(0,0,0,H);gr.addColorStop(0,'rgba(21,10,36,.26)');gr.addColorStop(.25,'rgba(0,0,0,0)');gr.addColorStop(.78,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(21,10,36,.5)');x.fillStyle=gr;x.fillRect(0,0,W,H);x.lineWidth=28;x.strokeStyle='#c9373f';x.strokeRect(14,14,W-28,H-28);x.lineWidth=7;x.strokeStyle='#ffd76a';x.strokeRect(34,34,W-68,H-68);x.lineWidth=2;x.strokeStyle='#fff6dc';x.strokeRect(50,50,W-100,H-100);const flake=(cx,cy,r)=>{x.save();x.translate(cx,cy);x.strokeStyle='#fff6dc';x.lineWidth=4;for(let i=0;i<6;i++){x.rotate(PI/3);x.beginPath();x.moveTo(0,0);x.lineTo(0,-r);x.moveTo(0,-r*.55);x.lineTo(-r*.28,-r*.8);x.moveTo(0,-r*.55);x.lineTo(r*.28,-r*.8);x.stroke()}x.restore()};flake(86,86,34);flake(W-86,86,34);flake(86,H-86,34);flake(W-86,H-86,34);x.fillStyle='rgba(21,10,36,.74)';x.beginPath();x.roundRect(W/2-245,54,490,58,29);x.fill();x.strokeStyle='#ffd76a';x.lineWidth=3;x.stroke();x.fillStyle='#ffe9a8';x.font='bold 32px Jua, system-ui, sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('Christmas Town 2026',W/2,84);
+ // 우측 하단 배지: 혼자면 기존 그대로 'with 내이름', 동반 시 'with 나 & 친구' / 'with 나 · 친구1 · 친구2' + measureText 자동 너비
+ const myName=String(st.n||'나'),mateNames=mates.filter(a=>a&&a.g).map(a=>String(a.nn||'친구').slice(0,10));
+ x.fillStyle='rgba(21,10,36,.7)';
+ if(!mateNames.length){x.beginPath();x.roundRect(W-350,H-96,296,50,25);x.fill();x.fillStyle='#fff6dc';x.font='bold 26px Jua, system-ui, sans-serif';x.fillText('with '+myName,W-202,H-70)}
+ else{const badgeText=mateNames.length===1?('with '+myName+' & '+mateNames[0]):('with '+myName+' · '+mateNames[0]+' · '+mateNames[1]);const padX=30,maxPill=W-108;let fs=26;x.font='bold '+fs+'px Jua, system-ui, sans-serif';let tw=x.measureText(badgeText).width;if(tw+padX*2>maxPill){fs=Math.max(15,Math.floor(26*maxPill/(tw+padX*2)));x.font='bold '+fs+'px Jua, system-ui, sans-serif';tw=x.measureText(badgeText).width}const pillW=Math.min(maxPill,Math.max(296,Math.ceil(tw)+padX*2)),px0=W-54-pillW;x.beginPath();x.roundRect(px0,H-96,pillW,50,25);x.fill();x.fillStyle='#fff6dc';x.fillText(badgeText,px0+pillW/2,H-70);window.__ctLastPhotoBadge={text:badgeText,fontSize:fs,pillW:pillW,px:px0}}
+ window.__ctLastPhotoMeta={mateNames:mateNames,cast:cast.map(c=>({name:c.peer?String(c.peer.nn||'친구'):myName,x:+c.x.toFixed(2),z:+c.z.toFixed(2),ry:+c.ry.toFixed(3)}))};
+ const url=out.toDataURL('image/png');window.__ctLastPhoto=url;$('photoImg').src=url;$('photoModal').style.display='flex';
+ restorePhotoCast(_castSaved);_castSaved=null
+}catch(e){_pm.forEach(m=>{if(m.g)m.g.visible=true});restorePhotoCast(_castSaved);_castSaved=null;toast('사진을 찍지 못했어요: '+(e&&e.message||e))}}
+function cabinAct(pose){pose=pose||'wave';const now=Date.now(),s=spotById.cabin;cabinWarmUntil=Math.max(cabinWarmUntil,now+30000);bcast('cabin',{t:now,pose});followKey=null;hideArriveRing();wishFocus=null;const mates=nearbyPhotoPeers();mates.forEach(a=>{a.photoT=Math.max(a.photoT||0,now+2800);a.photoPose=pose});const ox=s.px-s.x,oz=s.pz-s.z;st.x=st.tx=s.px;st.z=st.tz=s.pz;yaw=Math.atan2(ox,oz);pitch=.08;dist=tdist=23;me.g.position.set(st.x,0,st.z);me.g.rotation.y=Math.atan2(s.x-st.x,s.z-st.z);me.photoT=now+2800;me.photoPose=pose;photoShot=Object.assign({t0:now,inDur:340,bk:now+1050,outDur:620,end:now+1700,mates:mates},photoPose());hidePhotoBlockers(photoShot);say('📸 치즈~! 메리 크리스마스!');burst(cabinFx.x-.35,10,cabinFx.z+.48,42,[0xffd27a,0xfff0c0,0xffffff,0xff8a8a],6.5,1.6,1.3);push();setTimeout(()=>capturePhoto(),560)}
 function spotNetCabin(p){const now=Date.now();cabinWarmUntil=Math.max(cabinWarmUntil,(p.t||now)+30000);const a=findPeer(p.k);if(a){a.photoT=now+3200;a.photoPose=p.pose||'cheer';a.msg='📸 치즈~!';a.w=now}burst(cabinFx.x,3,cabinFx.z,32,[0xffd27a,0xfff0c0,0xffffff],7,1.1,1.3);toast('📸 '+(a&&a.nn?a.nn:'친구')+'가 포토존에서 사진을 찍었어요!')}
 // ---- 스팟 동작·이동 ----
 function startSkate(){const s=spotById.rink,now=Date.now();skate={t0:now,until:now+14000,a0:Math.atan2(st.z-s.z,st.x-s.x)};me.skateUntil=skate.until;bcast('skate',{until:skate.until});say('⛸️ 빙글빙글~!');burst(s.x,1,s.z,28,[0xcfefff,0xffffff,0x9fdcff],8,1,1.4);toast('⛸️ 아이스 링크에서 신나게 달려요! 화면을 누르면 멈춰요.')}
@@ -995,7 +1044,9 @@ function frame(){requestAnimationFrame(frame);const dt=Math.min(clk.getDelta(),.
  else{if(photoShot){photoShot=null;restorePhotoBlockers()}cam.position.set(npx,npy,npz);cam.lookAt(nlx,nly,nlz);if(cam.fov!==58){cam.fov=58;cam.updateProjectionMatrix();sparkU.uS.value=cv.height/(2*Math.tan(cam.fov*PI/360))}}
  if(wishFocus&&!sky&&!tour&&!cer&&!photoShot){const nwf=Date.now();if(nwf>wishFocus.until)wishFocus=null;else{const f0=wishFocus,ek=Math.min(1,(nwf-f0.t0)/350)*Math.min(1,(f0.until-nwf)/500),ee=ek*ek*(3-2*ek),bx=f0.p.x+f0.ox*(30+dist*.4),by=f0.p.y+4+Math.max(0,pitch)*dist*.3,bz=f0.p.z+f0.oz*(30+dist*.4);cam.position.lerp(_cv.set(bx,by,bz),ee);const lx=nlx+(f0.p.x-nlx)*ee,ly=nly+(f0.p.y-nly)*ee,lz=nlz+(f0.p.z-nlz)*ee;cam.lookAt(lx,ly,lz)}}
  if(sky){skyUpd(now)}else if(tour||(!vistaOn&&cer)){tourUpd(now);cerCam(now)}fa=fa*.95+dt*.05;if(now-lastQ>2500){lastQ=now;if(now-lastHb>2000){lastHb=now;sendLive()}if(fa>.034&&pr>1.5){pr=Math.max(1.5,pr-.5);ren.setPixelRatio(pr);if(comp)comp.setPixelRatio(pr);resize()}}
- updTags();comp?comp.render():ren.render(scene,cam)}
+ let _pcs=null;const _pc=(photoShot&&photoShot.mates&&now<photoShot.end)?activePhotoCast():null;if(_pc)for(const c of _pc){if(c.peer){const a=c.peer;if(!a||!a.g)continue;const jy=(a.photoPose==='jump')?Math.abs(Math.sin(t*7))*1.4:0;_pcs=_pcs||[];_pcs.push({a:a,x:a.g.position.x,y:a.g.position.y,z:a.g.position.z,ry:a.g.rotation.y});a.g.position.set(c.x,jy,c.z);a.g.rotation.y=c.ry}else{_pcs=_pcs||[];_pcs.push({a:me,x:me.g.position.x,y:me.g.position.y,z:me.g.position.z,ry:me.g.rotation.y});me.g.position.x=c.x;me.g.position.z=c.z;me.g.rotation.y=c.ry}}
+ updTags();comp?comp.render():ren.render(scene,cam);
+ if(_pcs)for(const r of _pcs){const a=r.a;a.g.position.set(r.x,r.y,r.z);a.g.rotation.y=r.ry}}
 frame();
 push();
 db.collection('wishes').onSnapshot(s=>{const ids={};wishDocMap.clear();s.docs.forEach(d=>{const w=d.data();if(typeof w.t==='string'&&w.t.indexOf('post:')===0&&typeof w.z==='number'){ids[d.id]=1;addPost(d.id,w,true)}else if(typeof w.t==='string'&&typeof w.z==='number'){ids[d.id]=1;wishDocMap.set(d.id,w);addOrn(d.id,w)}});
